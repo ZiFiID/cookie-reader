@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CookieLab · Browser Cookie Inspector</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Unbounded:wght@300;700;900&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #05060d;
+      --surface: #0b0d1a;
+      --card: #0f1120;
+      --border: #1a1d35;
+      --neon: #e8ff47;
+      --neon2: #ff47a3;
+      --neon3: #47c8ff;
+      --text: #d4d8f0;
+      --muted: #4a5080;
+      --success: #47ffb0;
+    }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Space Mono', monospace;
+      min-height: 100vh;
+      cursor: crosshair;
+      overflow-x: hidden;
+    }
+
+    /* Scanline overlay */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.07) 2px,
+        rgba(0,0,0,0.07) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* Noise grain */
+    @keyframes grain {
+      0%,100% { transform: translate(0,0); }
+      10%      { transform: translate(-2%,-3%); }
+      30%      { transform: translate(3%,-1%); }
+      50%      { transform: translate(-1%,2%); }
+      70%      { transform: translate(2%,3%); }
+      90%      { transform: translate(-3%,1%); }
+    }
+    .grain {
+      position: fixed; inset: -200%;
+      width: 400%; height: 400%;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.07'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 9998; opacity: 0.35;
+      animation: grain 0.5s steps(1) infinite;
+    }
+
+    /* Grid + glow */
+    .grid-bg {
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(232,255,71,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(232,255,71,0.025) 1px, transparent 1px);
+      background-size: 60px 60px;
+      pointer-events: none;
+    }
+    .glow-bg {
+      position: fixed; top: -20%; left: 50%;
+      transform: translateX(-50%);
+      width: 900px; height: 500px;
+      background: radial-gradient(ellipse, rgba(232,255,71,0.06) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .layout {
+      position: relative; z-index: 1;
+      max-width: 960px; margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    /* HEADER */
+    header { margin-bottom: 52px; animation: fadeUp 0.6s ease both; }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(24px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 36px; padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo { display: flex; align-items: center; gap: 10px; }
+    .logo-icon {
+      width: 36px; height: 36px; background: var(--neon); border-radius: 6px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; box-shadow: 0 0 20px rgba(232,255,71,0.4);
+    }
+    .logo-text {
+      font-family: 'Unbounded', sans-serif; font-weight: 700;
+      font-size: 14px; letter-spacing: 2px; color: var(--neon);
+    }
+
+    .status-pill {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 10px; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--success); background: rgba(71,255,176,0.07);
+      border: 1px solid rgba(71,255,176,0.2);
+      padding: 6px 14px; border-radius: 100px;
+    }
+    .pulse {
+      width: 6px; height: 6px; background: var(--success); border-radius: 50%;
+      animation: ping 1.5s ease-in-out infinite;
+    }
+    @keyframes ping {
+      0%,100% { box-shadow: 0 0 0 0 rgba(71,255,176,0.6); }
+      50%      { box-shadow: 0 0 0 5px rgba(71,255,176,0); }
+    }
+
+    .hero-title {
+      font-family: 'Unbounded', sans-serif; font-weight: 900;
+      font-size: clamp(2.6rem, 8vw, 5.2rem);
+      line-height: 0.95; letter-spacing: -3px; margin-bottom: 20px;
+    }
+    .hero-title .l1 { color: var(--text); }
+    .hero-title .l2 { color: transparent; -webkit-text-stroke: 1.5px var(--neon); }
+
+    .hero-sub {
+      font-size: 13px; color: var(--muted); letter-spacing: 0.5px;
+      max-width: 480px; line-height: 1.8;
+    }
+    .hero-sub em { color: var(--neon3); font-style: normal; }
+
+    /* STATS */
+    .stats-grid {
+      display: grid; grid-template-columns: repeat(3,1fr);
+      gap: 2px; margin-bottom: 2px;
+      animation: fadeUp 0.6s 0.1s ease both;
+    }
+    .stat-card {
+      background: var(--card); padding: 20px 24px;
+      border: 1px solid var(--border); position: relative; overflow: hidden;
+      transition: border-color 0.2s;
+    }
+    .stat-card:first-child { border-radius: 10px 0 0 10px; }
+    .stat-card:last-child  { border-radius: 0 10px 10px 0; }
+    .stat-card::before {
+      content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+      background: linear-gradient(90deg, var(--neon), transparent);
+      opacity: 0; transition: opacity 0.2s;
+    }
+    .stat-card:hover { border-color: rgba(232,255,71,0.3); }
+    .stat-card:hover::before { opacity: 1; }
+    .stat-label { font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .stat-value { font-family: 'Unbounded', sans-serif; font-size: 26px; font-weight: 700; color: var(--neon); line-height: 1; }
+
+    /* ACTIONS */
+    .action-bar {
+      display: flex; gap: 10px; flex-wrap: wrap;
+      margin: 2px 0 24px;
+      animation: fadeUp 0.6s 0.2s ease both;
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 22px; border-radius: 6px;
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+      cursor: pointer; border: none;
+      transition: all 0.15s ease; position: relative; overflow: hidden;
+    }
+    .btn::before {
+      content: ''; position: absolute; inset: 0; background: white;
+      opacity: 0; transition: opacity 0.1s;
+    }
+    .btn:active::before { opacity: 0.08; }
+
+    .btn-scan {
+      background: var(--neon); color: #05060d; flex: 2; min-width: 180px;
+      box-shadow: 0 0 30px rgba(232,255,71,0.3);
+    }
+    .btn-scan:hover { box-shadow: 0 0 50px rgba(232,255,71,0.55); transform: translateY(-2px); }
+    .btn-scan.scanning { animation: scanPulse 0.7s ease-in-out infinite; }
+    @keyframes scanPulse {
+      0%,100% { box-shadow: 0 0 30px rgba(232,255,71,0.3); }
+      50%      { box-shadow: 0 0 60px rgba(232,255,71,0.7); }
+    }
+
+    .btn-copy {
+      flex: 1; background: transparent; color: var(--neon3);
+      border: 1px solid rgba(71,200,255,0.3);
+    }
+    .btn-copy:hover { background: rgba(71,200,255,0.07); border-color: var(--neon3); transform: translateY(-2px); }
+    .btn-copy.copied { color: var(--success); border-color: var(--success); background: rgba(71,255,176,0.07); }
+
+    .btn-clear {
+      flex: 1; background: transparent; color: var(--neon2);
+      border: 1px solid rgba(255,71,163,0.2);
+    }
+    .btn-clear:hover { background: rgba(255,71,163,0.07); border-color: var(--neon2); }
+
+    /* PANEL */
+    .panel {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; overflow: hidden;
+      animation: fadeUp 0.6s 0.3s ease both;
+    }
+
+    .panel-tabs {
+      display: flex; background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      padding: 14px 20px;
+      font-family: 'Space Mono', monospace; font-size: 10px;
+      letter-spacing: 2px; text-transform: uppercase;
+      color: var(--muted); background: transparent; border: none;
+      cursor: pointer; border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--neon); border-bottom-color: var(--neon); }
+
+    .panel-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 20px; border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.2);
+    }
+    .terminal-dots { display: flex; gap: 7px; }
+    .tdot { width: 10px; height: 10px; border-radius: 50%; }
+    .tdot-r { background: #ff5f57; }
+    .tdot-y { background: #febc2e; }
+    .tdot-g { background: #28c840; }
+    .panel-path { font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+    .panel-count { font-size: 10px; color: var(--neon); letter-spacing: 1px; }
+
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    pre {
+      padding: 28px;
+      font-family: 'Space Mono', monospace; font-size: 12.5px;
+      line-height: 2; color: var(--text);
+      overflow-x: auto; min-height: 220px;
+      white-space: pre-wrap; word-break: break-all;
+    }
+
+    /* JSON syntax */
+    .jk  { color: #7dd3fc; }
+    .js  { color: #86efac; }
+    .jn  { color: #fca5a5; }
+    .jb  { color: var(--neon); }
+    .jnu { color: var(--muted); }
+    .jbr { color: var(--neon2); }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    thead th {
+      text-align: left; font-size: 9px; letter-spacing: 3px;
+      text-transform: uppercase; color: var(--muted);
+      padding: 12px 20px; border-bottom: 1px solid var(--border);
+      background: rgba(0,0,0,0.2); white-space: nowrap;
+    }
+    tbody tr { transition: background 0.1s; }
+    tbody tr:hover td { background: rgba(232,255,71,0.03); }
+    tbody td {
+      padding: 11px 20px; font-size: 12px;
+      border-bottom: 1px solid rgba(26,29,53,0.5);
+      vertical-align: top; word-break: break-all;
+    }
+    .td-idx   { color: var(--muted); font-size: 11px; }
+    .td-name  { color: #7dd3fc; font-weight: 700; }
+    .td-value { color: #86efac; }
+    .td-len   { color: var(--neon); font-size: 11px; white-space: nowrap; text-align: right; }
+
+    .val-bar { height: 2px; background: var(--border); border-radius: 1px; margin-top: 5px; overflow: hidden; }
+    .val-fill { height: 100%; background: linear-gradient(90deg, var(--neon), var(--neon3)); border-radius: 1px; }
+
+    /* Empty state */
+    .empty {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 64px 24px; gap: 16px;
+      color: var(--muted); text-align: center;
+    }
+    .empty-icon { font-size: 52px; opacity: 0.3; animation: float 3s ease-in-out infinite; }
+    @keyframes float {
+      0%,100% { transform: translateY(0); }
+      50%      { transform: translateY(-8px); }
+    }
+    .empty p { font-size: 12px; letter-spacing: 1px; }
+
+    /* Raw */
+    .raw-pre {
+      padding: 28px; font-size: 12px; line-height: 1.8;
+      color: var(--success); word-break: break-all;
+      white-space: pre-wrap; min-height: 120px;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed; bottom: 36px; left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: var(--neon); color: #05060d;
+      font-family: 'Space Mono', monospace; font-size: 11px;
+      font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+      padding: 12px 28px; border-radius: 4px;
+      z-index: 10000; pointer-events: none;
+      transition: transform 0.4s cubic-bezier(0.34,1.56,0.64,1);
+      white-space: nowrap;
+    }
+    #toast.show  { transform: translateX(-50%) translateY(0); }
+    #toast.err   { background: var(--neon2); }
+
+    /* Footer */
+    footer {
+      margin-top: 40px; display: flex; align-items: center;
+      justify-content: space-between; padding-top: 20px;
+      border-top: 1px solid var(--border);
+      animation: fadeUp 0.6s 0.4s ease both;
+    }
+    .fnote { font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+    .fnote span { color: var(--neon); }
+
+    @media (max-width: 600px) {
+      .stats-grid { grid-template-columns: 1fr; gap: 2px; }
+      .stat-card:first-child { border-radius: 10px 10px 0 0; }
+      .stat-card:last-child  { border-radius: 0 0 10px 10px; }
+      .hero-title { letter-spacing: -1px; }
+      footer { flex-direction: column; gap: 12px; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+  <div class="grain"></div>
+  <div class="grid-bg"></div>
+  <div class="glow-bg"></div>
+
+  <div class="layout">
+
+    <header>
+      <div class="top-bar">
+        <div class="logo">
+          <div class="logo-icon">🍪</div>
+          <div class="logo-text">CookieLab</div>
+        </div>
+        <div class="status-pill">
+          <div class="pulse"></div>
+          JS Access · Active
+        </div>
+      </div>
+
+      <div class="hero-title">
+        <div class="l1">BROWSER</div>
+        <div class="l2">COOKIE INSPECTOR</div>
+      </div>
+      <p class="hero-sub">
+        Instantly read, inspect &amp; export all cookies from the current domain
+        into clean, structured <em>JSON</em>. Built for developers who need their cookies fast.
+      </p>
+    </header>
+
+    <!-- Stats -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Cookies</div>
+        <div class="stat-value" id="s-count">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Raw Size</div>
+        <div class="stat-value" id="s-size">—</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Domain</div>
+        <div class="stat-value" style="font-size:15px;word-break:break-all" id="s-domain">—</div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="action-bar">
+      <button class="btn btn-scan" id="btn-scan" onclick="scan()">
+        <span id="btn-icon">⚡</span>
+        <span id="btn-txt">SCAN COOKIES</span>
+      </button>
+      <button class="btn btn-copy" id="btn-copy" onclick="copyJSON()">
+        📋 COPY JSON
+      </button>
+      <button class="btn btn-clear" onclick="clearAll()">
+        ✕ CLEAR
+      </button>
+    </div>
+
+    <!-- Output Panel -->
+    <div class="panel">
+      <div class="panel-tabs">
+        <button class="tab-btn active" onclick="switchTab('json',this)">JSON</button>
+        <button class="tab-btn" onclick="switchTab('table',this)">Table</button>
+        <button class="tab-btn" onclick="switchTab('raw',this)">Raw String</button>
+      </div>
+
+      <!-- JSON -->
+      <div id="tab-json" class="tab-content active">
+        <div class="panel-header">
+          <div class="terminal-dots">
+            <div class="tdot tdot-r"></div>
+            <div class="tdot tdot-y"></div>
+            <div class="tdot tdot-g"></div>
+          </div>
+          <span class="panel-path">document.cookie → JSON</span>
+          <span class="panel-count" id="p-count">—</span>
+        </div>
+        <pre id="json-out"><div class="empty"><div class="empty-icon">🔍</div><p>Click "SCAN COOKIES" to inspect your browser cookies</p></div></pre>
+      </div>
+
+      <!-- Table -->
+      <div id="tab-table" class="tab-content">
+        <div id="table-out">
+          <div class="empty"><div class="empty-icon">📊</div><p>No data yet — run a scan first</p></div>
+        </div>
+      </div>
+
+      <!-- Raw -->
+      <div id="tab-raw" class="tab-content">
+        <div class="panel-header">
+          <div class="terminal-dots">
+            <div class="tdot tdot-r"></div>
+            <div class="tdot tdot-y"></div>
+            <div class="tdot tdot-g"></div>
+          </div>
+          <span class="panel-path">document.cookie (raw string)</span>
+          <span class="panel-count">String</span>
+        </div>
+        <pre class="raw-pre" id="raw-out">// Raw cookie string will appear here after scan</pre>
+      </div>
+    </div>
+
+    <footer>
+      <div class="fnote">🔒 Only reads cookies accessible via <span>document.cookie</span> on this domain</div>
+      <div class="fnote">No data leaves your browser · 100% local</div>
+    </footer>
+  </div>
+
+  <div id="toast"></div>
+
+  <script>
+    let currentJSON = '';
+    let busy = false;
+
+    function parseCookies() {
+      const raw = document.cookie;
+      if (!raw.trim()) return {};
+      return raw.split(';').reduce((acc, part) => {
+        const idx = part.indexOf('=');
+        if (idx === -1) return acc;
+        const k = part.slice(0, idx).trim();
+        const v = part.slice(idx + 1).trim();
+        try { acc[k] = decodeURIComponent(v); } catch { acc[k] = v; }
+        return acc;
+      }, {});
+    }
+
+    function highlight(json) {
+      return json
+        .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/("(\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, m => {
+          let c = 'jn';
+          if (/^"/.test(m)) c = /:$/.test(m) ? 'jk' : 'js';
+          else if (/true|false/.test(m)) c = 'jb';
+          else if (/null/.test(m)) c = 'jnu';
+          return `<span class="${c}">${m}</span>`;
+        })
+        .replace(/([{}\[\]])/g, `<span class="jbr">$1</span>`);
+    }
+
+    function scan() {
+      if (busy) return;
+      busy = true;
+      const btn = document.getElementById('btn-scan');
+      btn.classList.add('scanning');
+      document.getElementById('btn-txt').textContent = 'SCANNING...';
+      document.getElementById('btn-icon').textContent = '⟳';
+
+      setTimeout(() => {
+        doScan();
+        btn.classList.remove('scanning');
+        document.getElementById('btn-txt').textContent = 'SCAN COOKIES';
+        document.getElementById('btn-icon').textContent = '⚡';
+        busy = false;
+      }, 600);
+    }
+
+    function doScan() {
+      const cookies = parseCookies();
+      const keys = Object.keys(cookies);
+      const rawStr = document.cookie;
+      const bytes = new Blob([rawStr]).size;
+
+      document.getElementById('s-count').textContent = keys.length;
+      document.getElementById('s-size').textContent =
+        bytes === 0 ? '0 B' : bytes > 1024 ? (bytes/1024).toFixed(1)+' KB' : bytes+' B';
+      document.getElementById('s-domain').textContent = location.hostname || 'localhost';
+
+      if (keys.length === 0) {
+        document.getElementById('json-out').innerHTML =
+          `<span class="jnu">// No cookies found on: ${escH(location.hostname || 'localhost')}\n// HttpOnly cookies are not accessible via JS</span>`;
+        document.getElementById('p-count').textContent = '0 entries';
+        document.getElementById('table-out').innerHTML =
+          `<div class="empty"><div class="empty-icon">🚫</div><p>No accessible cookies found on this domain</p></div>`;
+        document.getElementById('raw-out').textContent = '(empty)';
+        currentJSON = '{}';
+        showToast('⚠ No cookies found', true);
+        return;
+      }
+
+      const payload = {
+        _meta: {
+          domain: location.hostname || 'localhost',
+          origin: location.origin,
+          url: location.href,
+          scannedAt: new Date().toISOString(),
+          totalCookies: keys.length,
+          note: 'Only non-HttpOnly (JS-accessible) cookies are shown here'
+        },
+        cookies
+      };
+
+      const pretty = JSON.stringify(payload, null, 2);
+      currentJSON = pretty;
+
+      document.getElementById('p-count').textContent = `${keys.length} entr${keys.length===1?'y':'ies'}`;
+      document.getElementById('json-out').innerHTML = highlight(pretty);
+
+      // Table view
+      const maxLen = Math.max(...keys.map(k => cookies[k].length), 1);
+      let html = `<div class="table-wrap"><table>
+        <thead><tr>
+          <th style="width:40px">#</th>
+          <th>Name</th>
+          <th>Value</th>
+          <th style="width:80px;text-align:right">Length</th>
+        </tr></thead><tbody>`;
+      keys.forEach((k, i) => {
+        const v = cookies[k];
+        const pct = Math.min(100, (v.length / maxLen) * 100);
+        const disp = v.length > 90 ? v.slice(0,90)+'…' : v;
+        html += `<tr>
+          <td class="td-idx">${i+1}</td>
+          <td class="td-name">${escH(k)}</td>
+          <td class="td-value">${escH(disp)}
+            <div class="val-bar"><div class="val-fill" style="width:${pct}%"></div></div>
+          </td>
+          <td class="td-len">${v.length} ch</td>
+        </tr>`;
+      });
+      html += '</tbody></table></div>';
+      document.getElementById('table-out').innerHTML = html;
+
+      // Raw view
+      document.getElementById('raw-out').textContent = rawStr;
+
+      showToast(`⚡ ${keys.length} cookie${keys.length===1?'':'s'} scanned`);
+    }
+
+    function copyJSON() {
+      if (!currentJSON) { showToast('Run a scan first!', true); return; }
+      const btn = document.getElementById('btn-copy');
+
+      navigator.clipboard.writeText(currentJSON).then(() => {
+        btn.textContent = '✓ COPIED!';
+        btn.classList.add('copied');
+        showToast('📋 JSON copied to clipboard!');
+        setTimeout(() => {
+          btn.textContent = '📋 COPY JSON';
+          btn.classList.remove('copied');
+        }, 2000);
+      }).catch(() => {
+        const ta = document.createElement('textarea');
+        ta.value = currentJSON;
+        ta.style.cssText = 'position:fixed;opacity:0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('📋 Copied to clipboard!');
+      });
+    }
+
+    function clearAll() {
+      currentJSON = '';
+      document.getElementById('json-out').innerHTML =
+        `<div class="empty"><div class="empty-icon">🗑</div><p>Output cleared</p></div>`;
+      document.getElementById('table-out').innerHTML =
+        `<div class="empty"><div class="empty-icon">📊</div><p>No data yet — run a scan first</p></div>`;
+      document.getElementById('raw-out').textContent = '// Raw cookie string will appear here after scan';
+      ['s-count','s-size','s-domain','p-count'].forEach(id =>
+        document.getElementById(id).textContent = '—');
+      showToast('✕ Output cleared');
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-'+name).classList.add('active');
+    }
+
+    let toastT;
+    function showToast(msg, err=false) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = err ? 'err' : '';
+      t.classList.add('show');
+      clearTimeout(toastT);
+      toastT = setTimeout(() => t.classList.remove('show'), 2600);
+    }
+
+    function escH(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    // Auto-scan on page load
+    window.addEventListener('load', () => setTimeout(scan, 400));
+  </script>
+</body>
+</html>
